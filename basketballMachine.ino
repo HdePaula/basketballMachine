@@ -7,10 +7,10 @@
 
 // Configurações das 2 Matrizes 8x32 (4 + 4 = 8 módulos)
 #define HARDWARE_TYPE MD_MAX72XX::FC16_HW
-#define MAX_DEVICES 8 
-#define CLK_PIN   3  // D3
-#define DATA_PIN  5  // D5 (DIN)
-#define CS_PIN    4  // D4
+#define MAX_DEVICES 8
+#define CLK_PIN 3   // D3
+#define DATA_PIN 5  // D5 (DIN)
+#define CS_PIN 4    // D4
 
 MD_Parola P = MD_Parola(HARDWARE_TYPE, DATA_PIN, CLK_PIN, CS_PIN, MAX_DEVICES);
 
@@ -19,19 +19,22 @@ SoftwareSerial mySoftwareSerial(10, 11);
 DFRobotDFPlayerMini myDFPlayer;
 
 // Memória (Recorde)
-int enderecoRecorde = 0; 
-unsigned int recordeAtual = 0; 
+int enderecoRecorde = 0;
+unsigned int recordeAtual = 0;
 
 // Pinos de entrada
-const int btnStart = 2;          // Pino D2 (Botão Start)
-const int sensorCesta = 6;       // Pino D6 (OUT do Sensor Infravermelho)
-const int btnResetRecorde = 8;   // Pino D8 ("Botão fantasma" para resetar EEPROM com GND)
+const int btnStart = 2;        // Pino D2 (Botão Start)
+const int sensorCesta = 6;     // Pino D6 (OUT do Sensor Infravermelho)
+const int btnResetRecorde = 8; // Pino D8 ("Botão fantasma" para resetar EEPROM com GND)
+const int pinoVolume = A1;     // Pino A1 (Potenciômetro 10K de volume)
 
 // Estados do jogo e Áudio
 bool jogoIniciado = false;
 unsigned int pontosAtuais = 0;
 bool bolaPassando = false;
 int musicaFundoAtual = 5;
+int volumeAtual = -1;
+unsigned long ultimaLeituraVolume = 0;
 
 // Variáveis do Cronômetro (Timer)
 const int tempoTotalJogo = 45; // Duração da partida em segundos
@@ -50,6 +53,7 @@ char textoRecorde[10];
 void setup() {
   Serial.begin(9600);
   mySoftwareSerial.begin(9600);
+
   randomSeed(analogRead(A0)); // Garante sorteio diferente a cada partida
 
   pinMode(btnStart, INPUT_PULLUP);
@@ -75,7 +79,7 @@ void setup() {
     Serial.println("Erro no DFPlayer! Verifique fios e cartao SD.");
   } else {
     Serial.println("DFPlayer pronto!");
-    myDFPlayer.volume(20); // Volume de 0 a 30
+    atualizarVolume(true);
   }
 
   // Lê o recorde salvo na EEPROM
@@ -90,6 +94,7 @@ void setup() {
 
 void loop() {
   P.displayAnimate();
+  atualizarVolume(false);
 
   // Se o jogo NÃO está rodando, atualiza tela de espera e verifica reset da EEPROM
   if (!jogoIniciado) {
@@ -100,20 +105,19 @@ void loop() {
       delay(50); // Debounce
       recordeAtual = 0;
       EEPROM.put(enderecoRecorde, recordeAtual);
-      
       Serial.println("Recorde zerado na EEPROM!");
+
       exibirTextoZona(0, "RESET");
       exibirTextoZona(1, "0");
       delay(1500);
-
       iniciarTelaEspera();
     }
   }
 
   // Botão Start pressionado
   if (!jogoIniciado && digitalRead(btnStart) == LOW) {
-    delay(50); 
-    
+    delay(50);
+
     // Limpa a Matriz 2 e exibe "Play!" na Matriz 1
     P.displayClear(1);
     P.setTextAlignment(0, PA_CENTER);
@@ -144,18 +148,33 @@ void loop() {
     mostrarPontos(pontosAtuais);
 
     // 2. Manda tocar a música de fundo (com reforço para garantir que o chip aceite)
-    delay(250); 
-    musicaFundoAtual = random(5, 11); 
-    myDFPlayer.playMp3Folder(musicaFundoAtual);
+    delay(250);
+    musicaFundoAtual = random(7, 11);
     delay(250);
     myDFPlayer.playMp3Folder(musicaFundoAtual);
-
+    Serial.println(musicaFundoAtual);
     delay(700);
   }
 
   // Executa a lógica do jogo enquanto estiver ativo
   if (jogoIniciado) {
     gameRunning();
+  }
+}
+
+void atualizarVolume(bool forcar) {
+  unsigned long agora = millis();
+  if (!forcar && (agora - ultimaLeituraVolume < 150)) {
+    return;
+  }
+  ultimaLeituraVolume = agora;
+
+  int leituraPot = analogRead(pinoVolume);
+  int novoVolume = map(leituraPot, 0, 1023, 0, 30);
+
+  if (forcar || novoVolume != volumeAtual) {
+    volumeAtual = novoVolume;
+    myDFPlayer.volume(volumeAtual);
   }
 }
 
@@ -169,9 +188,7 @@ void verificarCesta() {
 
   if (leitura == LOW && !bolaPassando) {
     bolaPassando = true;
-    pontosAtuais += 2; 
-    
-    // Atualiza os pontos imediatamente na Matriz 2
+    pontosAtuais += 2; // Atualiza os pontos imediatamente na Matriz 2
     mostrarPontos(pontosAtuais);
   }
 
@@ -182,15 +199,13 @@ void verificarCesta() {
 
 void atualizarTimer() {
   unsigned long agora = millis();
-
   if (agora - ultimoSegundo >= 1000) {
     ultimoSegundo = agora;
     tempoRestante--;
 
     if (tempoRestante > 0) {
       mostrarRelogio(tempoRestante);
-    } 
-    else {
+    } else {
       // --- O TEMPO ACABOU! ---
       myDFPlayer.playMp3Folder(1); // Toca 0001.mp3 (alarme fim do tempo)
       exibirTextoZona(0, "FIM!");
@@ -207,7 +222,7 @@ void atualizarTimer() {
       if (pontosAtuais > recordeAtual) {
         recordeAtual = pontosAtuais;
         EEPROM.put(enderecoRecorde, recordeAtual);
-        
+
         exibirTextoZona(0, "REC!");
         exibirTextoZona(1, "NEW!");
         delay(1500);
@@ -220,7 +235,6 @@ void atualizarTimer() {
 }
 
 // --- Funções Auxiliares de Exibição nas Zonas ---
-
 void exibirTextoZona(uint8_t zona, const char* msg) {
   P.displayZoneText(zona, msg, PA_CENTER, 0, 0, PA_PRINT, PA_NO_EFFECT);
   P.displayAnimate();
@@ -249,7 +263,6 @@ void iniciarTelaEspera() {
 // Alterna entre os rótulos ("MAX PT" / "LAST") e os valores (Recorde / Última pontuação)
 void atualizarTelaEspera() {
   unsigned long agora = millis();
-
   if (agora - ultimaTrocaEspera >= 2000) { // Troca a cada 2 segundos
     ultimaTrocaEspera = agora;
     mostrandoRotulosEspera = !mostrandoRotulosEspera;
@@ -265,7 +278,7 @@ void atualizarTelaEspera() {
       // Zona 1 mostra a pontuação da última partida
       sprintf(textoPontos, "%u", pontosAtuais);
       P.displayZoneText(1, textoPontos, PA_RIGHT, 0, 0, PA_PRINT, PA_NO_EFFECT);
-      
+
       P.displayAnimate();
     }
   }
