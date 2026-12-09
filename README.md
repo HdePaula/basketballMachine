@@ -14,3 +14,4 @@ Elétrica feita, esta em protoboard, erei digitalizar o esquema e modelas arquiv
 - MicroSwitch (ou botão qualquer)
 - 2 x Matriz de led 8x32 MAX7219
 - Sensor Infravermelho LM393
+- Potenciômetro B10K
